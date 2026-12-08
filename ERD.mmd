@@ -1,0 +1,35 @@
+erDiagram
+	users {
+            col id PK
+	}
+  	user_profiles {
+	    col user_id FK
+	}
+	categories {
+	    col id PK
+	    col updated_at
+	}
+  	security_posts {
+	    col id PK
+	}
+  	found_items {
+	    col id PK
+	    col category_id FK
+	    col security_post_id FK
+	    col created_by FK
+	}
+
+	item_logs {
+	    col found_item_id FK
+	}
+
+	item_receipts {
+	    col found_item_id FK
+	}
+
+	users ||--|| user_profiles : "1:1 memiliki profil (user_id)"
+	categories ||--o{ found_items : "1:N mengelompokkan (category_id)"
+	security_posts ||--o{ found_items : "1:N mengamankan (security_post_id)"
+	users ||--o{ found_items : "1:N mendaftarkan (created_by)"
+		found_items ||--o{ item_logs : "1:N mencatat riwayat (found_item_id)"
+	found_items ||--o{ item_receipts : "1:N menerbitkan kuitansi (found_item_id)"
