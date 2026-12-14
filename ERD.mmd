@@ -1,35 +1,85 @@
 erDiagram
 	users {
-            col id PK
+		bigint id PK
+		varchar username
+		varchar email
+		varchar role
 	}
-  	user_profiles {
-	    col user_id FK
+
+	user_profiles {
+		bigint user_id PK,FK
+		varchar nama_lengkap
+		varchar nim_atau_nip
+		varchar no_telepon
 	}
+
 	categories {
-	    col id PK
-	    col updated_at
+		bigint id PK
+		varchar nama_kategori
+		timestamptz updated_at
 	}
-  	security_posts {
-	    col id PK
+
+	security_posts {
+		bigint id PK
+		varchar nama_pos
+		varchar lokasi
 	}
-  	found_items {
-	    col id PK
-	    col category_id FK
-	    col security_post_id FK
-	    col created_by FK
+
+	found_items {
+		bigint id PK
+		bigint category_id FK
+		bigint security_post_id FK
+		bigint created_by FK
+		varchar nama_barang
+		numeric panjang_cm
+		numeric lebar_cm
+		numeric tinggi_cm
+		varchar warna
+		varchar lokasi_ditemukan
+		text deskripsi
+		bytea foto
+		varchar status
+		date tanggal_ditemukan
+	}
+
+	lost_items {
+		bigint id PK
+		bigint category_id FK
+		bigint created_by FK
+		varchar nama_barang
+		numeric panjang_cm
+		numeric lebar_cm
+		numeric tinggi_cm
+		varchar warna
+		varchar lokasi_terakhir
+		text deskripsi
+		bytea foto
+		varchar status
+		date tanggal_hilang
 	}
 
 	item_logs {
-	    col found_item_id FK
+		bigint id PK
+		bigint found_item_id FK
+		varchar aktivitas
+		timestamptz created_at
 	}
 
 	item_receipts {
-	    col found_item_id FK
+		bigint id PK
+		bigint found_item_id FK
+		varchar nama_penerima
+		varchar nim_penerima
+		timestamptz tanggal_serah_terima
+		bytea bukti_foto
+		text keterangan
 	}
 
 	users ||--|| user_profiles : "1:1 memiliki profil (user_id)"
 	categories ||--o{ found_items : "1:N mengelompokkan (category_id)"
-	security_posts ||--o{ found_items : "1:N mengamankan (security_post_id)"
+	security_posts |o--o{ found_items : "0..1:N mengamankan opsional (security_post_id)"
 	users ||--o{ found_items : "1:N mendaftarkan (created_by)"
-		found_items ||--o{ item_logs : "1:N mencatat riwayat (found_item_id)"
+	categories ||--o{ lost_items : "1:N mengelompokkan (category_id)"
+	users ||--o{ lost_items : "1:N melaporkan (created_by)"
+	found_items ||--o{ item_logs : "1:N mencatat riwayat (found_item_id)"
 	found_items ||--o{ item_receipts : "1:N menerbitkan kuitansi (found_item_id)"

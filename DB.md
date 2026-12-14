@@ -1,36 +1,102 @@
-### Penjelasan ERD Temuin
+# Dokumentasi Database Temuin (PostgreSQL)
 
-1. **`users` dengan `user_profiles` adalah One-to-One ($1:1$)**, artinya satu akun pengguna hanya memiliki satu profil detail identitas fisik, dan satu profil detail hanya bisa dimiliki oleh satu akun pengguna. _Foreign Key_ ($FK$)-nya adalah kolom `user_id` pada tabel `user_profiles` yang merujuk ke kolom `id` pada tabel `users`.
-2. **`categories` dengan `found_items` adalah One-to-Many ($1:N$)**, artinya satu kategori barang (misal: Elektronik) dapat menampung banyak daftar barang temuan yang sejenis. _Foreign Key_ ($FK$)-nya adalah kolom `category_id` pada tabel `found_items` yang merujuk ke kolom `id` pada tabel `categories`.
-3. **`security_posts` dengan `found_items` adalah One-to-Many ($1:N$)**, artinya satu lokasi pos satpam dapat mengamankan dan mendata banyak barang temuan yang berbeda dari lapangan. _Foreign Key_ ($FK$)-nya adalah kolom `security_post_id` pada tabel `found_items` yang merujuk ke kolom `id` pada tabel `security_posts`.
-4. **`users` dengan `found_items` adalah One-to-Many ($1:N$)**, artinya satu orang petugas/satpam dapat menginput dan mendaftarkan banyak barang temuan ke dalam sistem. _Foreign Key_ ($FK$)-nya adalah kolom `created_by` pada tabel `found_items` yang merujuk ke kolom `id` pada tabel `users`.
-5. **`found_items` dengan `item_logs` adalah One-to-Many ($1:N$)**, artinya satu barang temuan dapat memiliki banyak catatan riwayat aktivitas (_log history_) perubahan status seiring berjalannya waktu. _Foreign Key_ ($FK$)-nya adalah kolom `found_item_id` pada tabel `item_logs` yang merujuk ke kolom `id` pada tabel `found_items`.
-6. **`found_items` dengan `item_receipts` adalah One-to-Many ($1:N$)**, artinya satu data barang temuan yang berhasil diserahkan dapat diterbitkan ke dalam rekam kuitansi digital. _Foreign Key_ ($FK$)-nya adalah kolom `found_item_id` pada tabel `item_receipts` yang merujuk ke kolom `id` pada tabel `found_items`.
+Dokumen ini merangkum struktur database sesuai `temuindb.sql` (acuan: PRD.md, DB.md, ERD.mmd).
 
-### Index
+## Ringkas
+- Database: `temuin`
+- Fokus data: akun pengguna + profil, kategori, pos keamanan, barang temuan (`found_items`), laporan kehilangan (`lost_items`), log aktivitas, dan kuitansi serah terima.
 
-- **`idx_found_items_status`** -> Fitur untuk mempercepat proses filter pencarian data barang berdasarkan status penemuannya (Tersedia/Diproses/Sudah Diambil) pada dashboard.
-- **`idx_barang_nama_kategori`** -> Fitur _Composite Index_ (gabungan nama barang dan ID kategori) untuk mengoptimalkan performa kolom _search_ pencarian barang oleh mahasiswa.
+## Relasi Utama (ERD)
+1. **`users` 1:1 `user_profiles`**  
+   `user_profiles.user_id` adalah PK sekaligus FK ke `users.id` (ON DELETE CASCADE). `users.role` dibatasi `CHECK (role IN ('mahasiswa','karyawan','satpam','admin'))`.
 
-### View
+2. **`categories` 1:N `found_items`**  
+   `found_items.category_id` FK ke `categories.id` (ON DELETE RESTRICT).
 
-- **`v_detail_barang_dan_pos`** -> Penggabungan tabel `found_items`, `categories`, dan `security_posts` untuk menampilkan data barang lengkap dengan nama kategori dan pos penjaganya. Use case: Petugas admin memantau lokasi fisik penyimpanan barang temuan secara berkala.
-- **`v_kuitansi_serah_terima`** -> Menampilkan rekaman data serah terima barang yang telah sukses dikembalikan kepada pemilik sahnya. Use case: Bagian manajemen keamanan mengunduh bukti pencetakan kuitansi serah terima digital.
-- **`v_summary_barang_per_kategori`** -> Mengelompokkan dan menghitung total akumulasi jumlah barang temuan berdasarkan masing-masing kategori. Use case: Kepala keamanan melihat statistik visual grafik barang temuan paling sering hilang di dashboard.
+3. **`security_posts` 0..1:N `found_items`**  
+   `found_items.security_post_id` opsional (NULL) FK ke `security_posts.id` (ON DELETE SET NULL). Lokasi penemuan dicatat di `found_items.lokasi_ditemukan`.
 
-### Stored Procedure
+4. **`users` 1:N `found_items`**  
+   `found_items.created_by` FK ke `users.id` (ON DELETE RESTRICT).
 
-- **`sp_tambah_barang`** -> Digunakan untuk mempercepat proses input data barang temuan baru oleh satpam, di mana status barang akan otomatis ter-set awal menjadi `'Tersedia'`.
-- **`sp_HapusBarangTua`** -> Digunakan sebagai fungsi pemeliharaan (_maintenance_) database untuk menghapus otomatis seluruh data barang lama yang sudah sukses diambil berdasarkan batas tanggal tertentu agar memori database tidak penuh.
-- **`sp_GantiLokasiBarang`** -> Digunakan untuk memfasilitasi perbaikan data internal apabila petugas salah menginput lokasi pos satpam pengaman barang di lapangan.
+5. **`categories` 1:N `lost_items`**  
+   `lost_items.category_id` FK ke `categories.id` (ON DELETE RESTRICT).
 
-### Triggers
+6. **`users` 1:N `lost_items`**  
+   `lost_items.created_by` FK ke `users.id` (ON DELETE RESTRICT).
 
-- **`tr_log_barang_baru`** -> Setiap kali ada petugas menginput data barang temuan baru ke tabel `found_items`, trigger otomatis membuat record riwayat baru ke tabel `item_logs` dengan pesan pesan audit _“BARANG MASUK”_.
-- **`tr_update_kategori_timestamp`** -> Setiap ada penambahan barang baru, trigger otomatis memperbarui kolom `updated_at` pada tabel `categories` sebagai penanda aktivitas waktu keaktifan kategori tersebut.
+7. **`found_items` 1:N `item_logs`**  
+   `item_logs.found_item_id` FK ke `found_items.id` (ON DELETE CASCADE).
 
-### User Privileges
+8. **`found_items` 1:N `item_receipts`**  
+   `item_receipts.found_item_id` FK ke `found_items.id` (ON DELETE CASCADE). Menyimpan `tanggal_serah_terima` (TIMESTAMPTZ) dan `bukti_foto` (BYTEA NOT NULL).
 
-- **`admin_temuin`** -> Memiliki hak akses penuh (`ALL PRIVILEGES`) pada seluruh tabel dan fungsi database `temuin` untuk kebutuhan pengembangan sistem dan pengelolaan data master.
-- **`satpam_temuin`** -> Memiliki akses `SELECT`, `INSERT`, dan `UPDATE` pada tabel operasional (`found_items` dan `item_logs`) serta akses `SELECT` pada tabel pendukung. Satpam bertugas mengelola operasional barang di lapangan namun **tidak memiliki hak akses hapus (`DELETE`)** demi mencegah manipulasi.
-- **`mahasiswa_temuin`** -> Memiliki akses `SELECT` pada tabel informasi publik seperti `found_items` dan `categories` untuk melihat daftar katalog barang hilang.
+## Tabel Penting (kolom kunci)
+### `users`
+- `id BIGINT IDENTITY PK`, `username` UNIQUE, `email` UNIQUE, `password_hash TEXT`, `role CHECK`, `created_at TIMESTAMPTZ`.
+
+### `user_profiles`
+- `user_id BIGINT PK/FK -> users.id`, `nama_lengkap`, `nim_atau_nip`, `no_telepon`, `alamat`.
+
+### `categories`
+- `id BIGINT IDENTITY PK`, `nama_kategori` UNIQUE, `updated_at TIMESTAMPTZ`.
+
+### `security_posts`
+- `id BIGINT IDENTITY PK`, `nama_pos` UNIQUE, `lokasi`.
+
+### `found_items`
+- FK: `category_id`, `security_post_id` (nullable), `created_by`.
+- Data utama: `nama_barang`, `panjang_cm/lebar_cm/tinggi_cm NUMERIC(8,2) CHECK > 0`, `warna`, `lokasi_ditemukan NOT NULL`, `deskripsi TEXT NOT NULL`, `foto BYTEA NOT NULL`.
+- Status: `CHECK IN ('Tersedia','Diproses','Sudah Diambil')`, default `'Tersedia'`.
+- Waktu: `tanggal_ditemukan DATE DEFAULT CURRENT_DATE`, `created_at TIMESTAMPTZ DEFAULT NOW()`.
+
+### `lost_items`
+- FK: `category_id`, `created_by`.
+- Data utama: `nama_barang`, dimensi `CHECK > 0`, `warna`, `lokasi_terakhir NOT NULL`, `deskripsi TEXT NOT NULL`, `foto BYTEA` (nullable).
+- Status: `CHECK IN ('Dicari','Ditemukan','Ditutup')`, default `'Dicari'`.
+- Waktu: `tanggal_hilang DATE DEFAULT CURRENT_DATE`, `created_at TIMESTAMPTZ DEFAULT NOW()`.
+
+### `item_logs`
+- `found_item_id FK -> found_items.id`, `aktivitas VARCHAR(100)`, `catatan TEXT`, `created_at TIMESTAMPTZ`.
+
+### `item_receipts`
+- `found_item_id FK -> found_items.id`, `nama_penerima`, `nim_penerima`, `tanggal_serah_terima TIMESTAMPTZ DEFAULT NOW()`, `bukti_foto BYTEA NOT NULL`, `keterangan TEXT`.
+
+## Index
+- `idx_found_items_status` pada `found_items(status)`
+- `idx_barang_nama_kategori` pada `found_items(nama_barang, category_id)`
+- `idx_lost_items_status` pada `lost_items(status)`
+- `idx_lost_barang_nama_kategori` pada `lost_items(nama_barang, category_id)`
+
+## View
+- `v_detail_barang_dan_pos`: gabungan `found_items` + `categories` + `security_posts` (`LEFT JOIN` karena `security_post_id` opsional), memuat dimensi/warna/lokasi/deskripsi/status/tanggal.
+- `v_kuitansi_serah_terima`: data serah terima dari `item_receipts` join `found_items`, termasuk `bukti_foto`.
+- `v_summary_barang_per_kategori`: ringkasan jumlah `found_items` per kategori (`COUNT`).
+
+## Stored Procedure
+- `sp_tambah_barang(...)`: insert `found_items` (status awal `'Tersedia'`), menerima dimensi, warna, lokasi ditemukan, deskripsi, foto (BYTEA), `security_post_id` opsional (default NULL), tanggal ditemukan default hari ini.
+- `sp_HapusBarangTua(p_batas_tanggal DATE)`: hapus `found_items` berstatus `'Sudah Diambil'` dan `tanggal_ditemukan < p_batas_tanggal` (pemeliharaan; umumnya untuk peran admin).
+- `sp_GantiLokasiBarang(p_found_item_id BIGINT, p_security_post_id_baru BIGINT)`: update `security_post_id` pada `found_items`.
+
+## Trigger
+- `fn_log_barang_baru()` + `tr_log_barang_baru` (`AFTER INSERT` pada `found_items`): insert ke `item_logs` dengan aktivitas `'BARANG MASUK'` (`SECURITY DEFINER`, `search_path=public`).
+- `fn_update_kategori_timestamp()` + `tr_update_kategori_timestamp` (`AFTER INSERT` pada `found_items`): set `categories.updated_at = NOW()` untuk kategori terkait.
+- `tr_update_kategori_lost_timestamp` (`AFTER INSERT` pada `lost_items`): memanggil fungsi yang sama untuk update `categories.updated_at`.
+
+## Seed Data (ringkas)
+- `categories`: Elektronik, Dokumen & Kartu, Tas & Dompet, Kunci & Aksesoris, Pakaian & Perlengkapan, Lainnya.
+- `security_posts`: Pos Gerbang Utama, Pos Gedung Kuliah, Pos Parkiran.
+- Akun demo (password demo: hash SHA-256 dari string `temuin123`):
+  - `mhs_demo` (mahasiswa@kampus.ac.id, role `mahasiswa`)
+  - `karyawan_demo` (karyawan@kampus.ac.id, role `karyawan`)
+  - `satpam_demo` (satpam@kampus.ac.id, role `satpam`)
+  Masing-masing memiliki baris di `user_profiles`.
+
+## Roles/Privileges (dari SQL)
+- Role DB: `admin_temuin`, `satpam_temuin`, `karyawan_temuin`, `mahasiswa_temuin` (password di SQL perlu diganti di lingkungan nyata).
+- `admin_temuin`: hak penuh pada database/schema terkait (termasuk eksekusi procedure pemeliharaan).
+- `satpam_temuin`, `karyawan_temuin`, `mahasiswa_temuin` (MVP): `SELECT/INSERT/UPDATE` pada tabel operasional utama (`users`, `user_profiles`, `found_items`, `lost_items`, `item_logs`, `item_receipts`), `SELECT` pada `categories`, `security_posts`, dan views, serta `EXECUTE` pada `sp_tambah_barang` dan `sp_GantiLokasiBarang`. Tidak diberi `DELETE` pada tabel operasional di skema tersebut.
+
+## Catatan Implementasi Aplikasi (Temuin)
+- Aplikasi saat ini (Slice 1) menggunakan koneksi JDBC via `application.properties` dan login memverifikasi `username` + SHA-256(`password`) terhadap `users.password_hash`.
+- Untuk fitur lanjutan, ikuti aturan PRD: validasi di UI, gunakan `PreparedStatement`, dan simpan gambar sebagai `BYTEA`.
